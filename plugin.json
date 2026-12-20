@@ -1,0 +1,29 @@
+{
+  "id": "movies",
+  "name": "Movies",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "capabilities": [
+    "http"
+  ],
+  "httpHosts": [
+    "archive.org"
+  ],
+  "playbackHosts": [
+    "archive.org",
+    "*.archive.org"
+  ],
+  "mediaCapabilities": {
+    "audio": false,
+    "video": true,
+    "search": true,
+    "downloads": true,
+    "related": true,
+    "details": true,
+    "qualitySelection": true
+  },
+  "artworkHosts": [
+    "archive.org",
+    "*.archive.org"
+  ]
+}

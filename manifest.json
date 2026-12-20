@@ -1,0 +1,31 @@
+{
+  "id": "movies",
+  "name": "Movies",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "capabilities": [
+    "http"
+  ],
+  "httpHosts": [
+    "archive.org"
+  ],
+  "playbackHosts": [
+    "archive.org",
+    "*.archive.org"
+  ],
+  "mediaCapabilities": {
+    "audio": false,
+    "video": true,
+    "search": true,
+    "downloads": true,
+    "related": true,
+    "details": true,
+    "qualitySelection": true
+  },
+  "artworkHosts": [
+    "archive.org",
+    "*.archive.org"
+  ],
+  "entry": "https://github.com/cedrickfavour2000-source/unifiles-movies/releases/download/v1.0.0/movies.js",
+  "sha256": "f0d3d6cc4034be34a09a96698868771ecfa560f9fdbcae96cafa7165eef560a8"
+}
