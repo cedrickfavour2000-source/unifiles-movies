@@ -1,7 +1,7 @@
 {
   "id": "movies",
   "name": "Movies",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 2,
   "capabilities": [
     "http"
@@ -26,6 +26,6 @@
     "archive.org",
     "*.archive.org"
   ],
-  "entry": "https://github.com/cedrickfavour2000-source/unifiles-movies/releases/download/v1.0.0/movies.js",
-  "sha256": "f0d3d6cc4034be34a09a96698868771ecfa560f9fdbcae96cafa7165eef560a8"
+  "entry": "https://github.com/cedrickfavour2000-source/unifiles-movies/releases/download/v1.0.1/movies.js",
+  "sha256": "c45bbc074e6d20f4ed805dc7fe7beabcaf6472eca2fd1d173dc63c309d81a549"
 }

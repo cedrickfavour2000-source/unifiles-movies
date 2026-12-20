@@ -5,25 +5,29 @@
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const IA = "https://archive.org";
 const PAGE = 48;
-const ROW = 14;
+const ROW = 10;
 const isId = id => /^[A-Za-z0-9._-]{1,120}$/.test(id);
 // Formats iOS/Android players open directly, best first.
 const PLAYABLE = { "h.264": 3, "h.264 IA": 3, "MPEG4": 2, "512Kb MPEG4": 1 };
 const FILM_POOL = "(collection:feature_films OR collection:Film_Noir OR collection:SciFi_Horror OR collection:Comedy_Films OR collection:silent_films OR collection:animationandcartoons OR collection:classic_tv OR collection:open-film-trust)";
-const CLEAN = 'AND mediatype:movies AND (format:"h.264" OR format:"h.264 IA" OR format:"512Kb MPEG4" OR format:MPEG4) AND NOT title:(sex OR nude OR nudist OR erotic OR madness)';
+const CLEAN = 'AND mediatype:movies AND (format:"h.264" OR format:"h.264 IA" OR format:"512Kb MPEG4" OR format:MPEG4) AND NOT title:(sex OR nude OR nudist OR erotic OR madness OR senses) AND NOT subject:(erotica OR erotic OR sexploitation OR adult OR nudity)';
 
+// Netflix-style order: what's hot first, then curated picks, then genres. [id, title, query, sort]
 const ROWS = [
-  ["popular", "Popular now", "collection:feature_films"],
-  ["noir", "Film noir", "collection:Film_Noir"],
-  ["scifi", "Sci-fi & horror classics", "collection:SciFi_Horror"],
-  ["comedy", "Comedy", "collection:Comedy_Films"],
-  ["western", "Westerns", "collection:feature_films AND subject:western"],
-  ["cartoons", "Cartoons & animation", "collection:animationandcartoons"],
-  ["tv", "Classic TV", "collection:classic_tv"],
-  ["silent", "Silent films", "collection:silent_films"],
-  ["open", "Open movies (Blender & more)", "collection:open-film-trust"],
-  ["war", "War", "collection:feature_films AND subject:war"],
-  ["horror", "Horror", "collection:feature_films AND subject:horror"],
+  ["top10", "Top 10 movies this week", "collection:feature_films", "week desc"],
+  ["trending", "Trending now", "collection:feature_films OR collection:SciFi_Horror OR collection:Film_Noir OR collection:Comedy_Films", "week desc"],
+  ["popular", "All-time favourites", "collection:feature_films", "downloads desc"],
+  ["awards", "Award-winning classics", 'collection:feature_films AND (subject:(oscar OR "academy award" OR "award winning") OR description:("academy award" OR oscar))', "downloads desc"],
+  ["noir", "Dark and stylish: film noir", "collection:Film_Noir", "downloads desc"],
+  ["scifi", "Sci-fi and horror cult classics", "collection:SciFi_Horror", "downloads desc"],
+  ["comedy", "Laugh-out-loud comedies", "collection:Comedy_Films", "downloads desc"],
+  ["tv", "Classic TV shows", "collection:classic_tv", "downloads desc"],
+  ["cartoons", "Cartoons and animation", "collection:animationandcartoons", "downloads desc"],
+  ["western", "Westerns", "collection:feature_films AND subject:western", "downloads desc"],
+  ["war", "War movies", "collection:feature_films AND subject:war", "downloads desc"],
+  ["horror", "Horror", "collection:feature_films AND subject:horror", "downloads desc"],
+  ["silent", "Silent era", "collection:silent_films", "downloads desc"],
+  ["open", "Open movies (Blender and more)", "collection:open-film-trust", "downloads desc"],
 ];
 const DECADES = [1920, 1930, 1940, 1950, 1960, 1970];
 function folderQuery(id) {
@@ -39,26 +43,53 @@ const cleanQuery = q => q.replace(/[^\p{L}\p{N} '-]/gu, " ").replace(/\s+/g, " "
 
 function clock(v) {
   if (typeof v !== "string") return null;
-  if (/^\d+(?::\d+)+(\.\d+)?$/.test(v)) return Math.round(v.split(":").reduce((t, p) => t * 60 + Number(p), 0) * 1000);
+  if (/^\d+(?::\d+)+(\.\d+)?$/.test(v)) {
+    const ms = Math.round(v.split(":").reduce((t, p) => t * 60 + Number(p), 0) * 1000);
+    return ms < 180000 && v.split(":").length === 2 ? ms * 60 : ms; // "1:16" on a film means 1h16m
+  }
   const m = /(\d+)\s*min/i.exec(v); if (m) return Number(m[1]) * 60000;
-  const s = /^(\d+(?:\.\d+)?)$/.exec(v); if (s) return Math.round(Number(s[1]) * 1000);
+  const s = /^(\d+(?:\.\d+)?)$/.exec(v); if (s) return Math.round(Number(s[1]) * 60000); // bare numbers are minutes
   return null;
 }
 const first = v => Array.isArray(v) ? v[0] : v;
+// Archive titles are messy: "The Stranger (1946) Orson Welles [Full Movie HD]". Keep just the film's name.
+export function cleanTitle(raw) {
+  let t = String(raw ?? "").replace(/[_]+/g, " ").replace(/\.(avi|mp4|mkv|mpg|ogv)$/i, "").trim();
+  const quoted = /^["“]([^"”]{2,})["”]/.exec(t); if (quoted) t = quoted[1];
+  if (/^\S+(\.\s?\S+){2,}\.?$/.test(t)) t = t.replace(/\.\s?/g, " ");
+  t = t.replace(/\s*[\[(][^\])]*[\])]/g, " ").replace(/["“”]/g, "");
+  t = t.replace(/\s+(19|20)\d{2}\b.*$/, "");
+  t = t.replace(/\s*\b(dir[.:]|directed by|director|starring|full movie|full film|feature film|ipod version|ipod|hd|hq|720p|1080p|dvdrip|goofy ?rip|colou?ri[sz]ed|restored|remastered)\b.*$/i, "");
+  t = t.replace(/^(.*), (The|A|An)$/i, "$2 $1");
+  t = t.replace(/\s*[-–|:,.]+\s*$/, "").replace(/\s{2,}/g, " ").trim();
+  if (t.length < 2) t = String(raw ?? "").replace(/[_]+/g, " ").trim();
+  if (t === t.toUpperCase() && /[A-Z]{3}/.test(t)) t = t.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+  return t.length > 60 ? t.slice(0, 57).trim() + "..." : t;
+}
+const nameKey = t => t.toLowerCase().replace(/^(the|a|an) /, "").replace(/[^a-z0-9]/g, "");
+const JUNK = /complete (season|serial|series)|public domain (movies|films)|\bcollection\b|compilation|infestation films|early films of/i;
+function yearOf(doc) {
+  const y = Number(String(first(doc.year) ?? "").slice(0, 4)) || Number(/\b(18[89]\d|19\d{2}|20[0-2]\d)\b/.exec(String(first(doc.title) ?? ""))?.[1]);
+  return y >= 1880 && y <= 2030 ? y : null;
+}
 const art = id => `${IA}/services/img/${encodeURIComponent(id)}`;
-function card(doc, source, series = false) {
+function card(doc, source, series = false, rank = 0) {
   const id = doc?.identifier;
   if (!id || !isId(id)) return null;
-  const title = String(first(doc.title) ?? id).trim();
-  const year = first(doc.year);
-  const sub = [year ? String(year) : null, doc.downloads ? `${Math.round(doc.downloads / 1000)}k views` : null].filter(Boolean).join(" · ");
+  const title = cleanTitle(first(doc.title) ?? id);
+  const year = yearOf(doc);
+  const mins = clock(first(doc.runtime));
+  const len = mins ? (mins >= 3600000 ? `${Math.floor(mins / 3600000)}h ${Math.round(mins % 3600000 / 60000)}m` : `${Math.round(mins / 60000)}m`) : null;
+  const sub = [rank ? `#${rank} this week` : null, year ? String(year) : null, series ? "Series" : len].filter(Boolean).join(" · ");
   // TV items often hold a whole season, so they open as a list of episodes.
   return { id: `ia:${id}`, reference: { sourceInstanceId: source, itemId: `ia:${id}` }, title, kind: series ? "collection" : "video",
-    playbackModes: series ? [] : ["video"], subtitle: sub || null, artwork: art(id), durationMs: series ? null : clock(first(doc.runtime)),
-    playable: !series, resumePositionMs: 0 };
+    playbackModes: series ? [] : ["video"], subtitle: sub || null, artwork: art(id), artworkAspect: "poster",
+    durationMs: series ? null : mins, playable: !series, resumePositionMs: 0 };
 }
+// Films from 1990 on are almost never public domain on the Archive, so they're left out unless openly licensed.
+const MODERN = "AND NOT year:[1990 TO 2100]";
 async function search(q, page, rows, sort = "downloads desc") {
-  const params = [["q", `${q} ${CLEAN}`], ["fl[]", "identifier"], ["fl[]", "title"], ["fl[]", "year"], ["fl[]", "downloads"], ["fl[]", "runtime"],
+  const params = [["q", `(${q}) ${CLEAN} ${q.includes("open-film-trust") ? "" : MODERN}`], ["fl[]", "identifier"], ["fl[]", "title"], ["fl[]", "year"], ["fl[]", "downloads"], ["fl[]", "runtime"],
     ["sort[]", sort], ["rows", String(rows)], ["page", String(page)], ["output", "json"]];
   const url = `${IA}/advancedsearch.php?${params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&")}`;
   const data = await host.http.json({ url, method: "GET" });
@@ -79,14 +110,23 @@ async function home(source) {
   // The Archive throttles bursts, so fetch rows four at a time and retry a failed row once.
   const results = [];
   for (let i = 0; i < ROWS.length; i += 4) {
-    results.push(...await Promise.all(ROWS.slice(i, i + 4).map(r => search(r[2], 1, ROW + 8).catch(() => null))));
+    results.push(...await Promise.all(ROWS.slice(i, i + 4).map(r => search(r[2], 1, r[0] === "trending" ? 45 : ROW + 12, r[3]).catch(() => null))));
   }
-  for (let i = 0; i < ROWS.length; i++) if (!results[i]) results[i] = await search(ROWS[i][2], 1, ROW + 8).catch(() => null);
+  for (let i = 0; i < ROWS.length; i++) if (!results[i]) results[i] = await search(ROWS[i][2], 1, ROW + 12, ROWS[i][3]).catch(() => null);
   const items = []; const sections = []; const used = new Set();
   results.forEach((res, i) => {
     if (!res) return;
-    const row = res.docs.map(d => card(d, source, ROWS[i][0] === "tv")).filter(c => c && !used.has(c.id)).slice(0, ROW);
-    row.forEach(c => used.add(c.id));
+    const top10 = ROWS[i][0] === "top10";
+    const row = []; const names = new Set();
+    for (const d of res.docs) {
+      const c = card(d, source, ROWS[i][0] === "tv", top10 ? row.length + 1 : 0);
+      const name = c && nameKey(c.title);
+      const modern = ROWS[i][0] !== "open" && (yearOf(d) ?? 0) >= 1990;
+      if (!c || modern || names.has(name) || (ROWS[i][0] !== "tv" && JUNK.test(String(first(d.title)))) || (!top10 && (used.has(c.id) || used.has(name)))) continue;
+      names.add(name); row.push(c);
+      if (row.length >= ROW) break;
+    }
+    row.forEach(c => { used.add(c.id); used.add(nameKey(c.title)); });
     const ids = row.map((c, j) => { c.id = `${c.reference.itemId}:${ROWS[i][0]}:${j}`; return c.id; });
     if (row.length) { items.push(...row); sections.push({ title: ROWS[i][1], itemIds: ids }); }
   });
@@ -115,7 +155,7 @@ export async function browse({ sourceInstanceId: source, parent = null, query = 
   if (parent === null) return home(source);
   if (parent.startsWith("ia:")) return episodes(source, parent.slice(3));
   const page = cursor ? parseCursor(cursor, parent) : 1;
-  const res = await search(folderQuery(parent), page, PAGE);
+  const res = await search(folderQuery(parent), page, PAGE, ROWS.find(r => r[0] === parent)?.[3]);
   return parseSearch({ data: res.docs, sourceInstanceId: source, parent, page, total: res.total });
 }
 
@@ -143,7 +183,8 @@ export function videoGroups(data) {
     list.sort((a, b) => b.height - a.height || b.rank - a.rank || b.size - a.size);
     const base = key.replace(/\.[^.]+$/, "");
     const subs = files.filter(f => typeof f.name === "string" && /\.(srt|vtt)$/i.test(f.name) && (f.name.startsWith(base) || f.name.startsWith(base.replace(/\.[^.]+$/, ""))));
-    out.push({ key, versions: list, subs, durationMs: clock(list.find(v => v.length)?.length) });
+    const len = list.find(v => v.length)?.length;
+    out.push({ key, versions: list, subs, durationMs: /^\d+(\.\d+)?$/.test(String(len ?? "")) ? Math.round(Number(len) * 1000) : clock(len) }); // file lengths are seconds
   }
   const allSubs = files.filter(f => typeof f.name === "string" && /\.(srt|vtt)$/i.test(f.name));
   if (out.length === 1 && !out[0].subs.length) out[0].subs = allSubs; // single film: any subtitle file belongs to it
@@ -169,7 +210,7 @@ async function episodes(source, raw) {
   const groups = videoGroups(data);
   const title = String(first(data.metadata?.title) ?? id);
   const items = groups.map((g, i) => ({ id: `ia:${id}|${g.key}`, reference: { sourceInstanceId: source, itemId: `ia:${id}|${g.key}` },
-    title: groups.length === 1 ? title : g.key.replace(/\.[^.]+$/, "").replace(/[_]+/g, " "), kind: "video", playbackModes: ["video"],
+    title: groups.length === 1 ? cleanTitle(title) : cleanTitle(g.key.replace(/\.[^.]+$/, "")), kind: "video", playbackModes: ["video"], artworkAspect: "poster",
     subtitle: groups.length === 1 ? null : `Part ${i + 1}`, artwork: art(id), durationMs: g.durationMs, playable: true, resumePositionMs: 0 }));
   return { items, sections: [], nextCursor: null };
 }
@@ -193,15 +234,27 @@ export async function resolve({ itemId, options = {} }) {
   return out;
 }
 
+// Short, clean synopsis: no HTML, links, upload notes or IMDb boilerplate; about three sentences.
+export function tidy(raw) {
+  let t = String(raw ?? "").replace(/<br\s*\/?>|<\/p>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  t = t.replace(/https?:\/\/\S+/g, "").replace(/you can find more information[^.]*\./gi, "").replace(/\b(uploaded|ripped|encoded|source):[^.]*\./gi, "");
+  t = t.replace(/\s+/g, " ").trim();
+  t = t.replace(/\b([A-Z]|Mr|Mrs|Dr|St|Jr|vs)\./g, "$1\u2024"); // keep initials like "D. W." inside a sentence
+  const sentences = t.match(/[^.!?]+[.!?]+(\s|$)/g) ?? [t];
+  let out = "";
+  const promo = /visit|support|follow us|twitter|facebook|donat|contribution|subscribe|presented by|non-profit|copyright|uploaded|please/i;
+  for (const x of sentences) { if (promo.test(x)) continue; if ((out + x).length > 420) break; out += x; }
+  return (out || t.slice(0, 400)).trim().replace(/\u2024/g, ".");
+}
 export async function details({ itemId }) {
   if (!itemId.startsWith("ia:")) fail("invalid_path", "Unknown item");
   const { id, key } = splitItem(itemId.slice(3));
   const data = await metadata(id);
   const m = data.metadata ?? {};
   const g = pick(videoGroups(data), key);
-  const desc = String(first(m.description) ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").trim();
-  const facts = [first(m.year) ?? first(m.date)?.slice(0, 4), first(m.creator), [].concat(m.subject ?? []).slice(0, 3).join(", ")].filter(Boolean).join(" · ");
-  return { title: String(first(m.title) ?? id), summary: [facts, desc.slice(0, 1500)].filter(Boolean).join("\n\n") || null,
+  const desc = tidy(first(m.description));
+  const facts = [yearOf({ year: m.year ?? m.date, title: m.title }), first(m.creator), [].concat(m.subject ?? []).flatMap(x => String(x).split(/[;,]/)).map(x => x.trim()).filter(x => x && x.length < 25 && !/movie|film|public domain/i.test(x)).slice(0, 3).join(", ")].filter(Boolean).join(" · ");
+  return { title: cleanTitle(first(m.title) ?? id), summary: [facts, desc].filter(Boolean).join("\n\n") || null,
     durationMs: g.durationMs ?? clock(first(m.runtime)), versions: g.versions.map((v, i) => ({ index: i + 1, title: label(v), streams: [] })) };
 }
 
