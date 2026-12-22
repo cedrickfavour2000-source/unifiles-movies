@@ -83,7 +83,7 @@ function card(doc, source, series = false, rank = 0) {
   const sub = [rank ? `#${rank} this week` : null, year ? String(year) : null, series ? "Series" : len].filter(Boolean).join(" · ");
   // TV items often hold a whole season, so they open as a list of episodes.
   return { id: `ia:${id}`, reference: { sourceInstanceId: source, itemId: `ia:${id}` }, title, kind: series ? "collection" : "video",
-    playbackModes: series ? [] : ["video"], subtitle: sub || null, artwork: art(id), artworkAspect: "poster",
+    playbackModes: series ? [] : ["video", "audio"], subtitle: sub || null, artwork: art(id), artworkAspect: "poster",
     durationMs: series ? null : mins, playable: !series, resumePositionMs: 0 };
 }
 // Films from 1990 on are almost never public domain on the Archive, so they're left out unless openly licensed.
@@ -210,13 +210,15 @@ async function episodes(source, raw) {
   const groups = videoGroups(data);
   const title = String(first(data.metadata?.title) ?? id);
   const items = groups.map((g, i) => ({ id: `ia:${id}|${g.key}`, reference: { sourceInstanceId: source, itemId: `ia:${id}|${g.key}` },
-    title: groups.length === 1 ? cleanTitle(title) : cleanTitle(g.key.replace(/\.[^.]+$/, "")), kind: "video", playbackModes: ["video"], artworkAspect: "poster",
+    title: groups.length === 1 ? cleanTitle(title) : cleanTitle(g.key.replace(/\.[^.]+$/, "")), kind: "video", playbackModes: ["video", "audio"], artworkAspect: "poster",
     subtitle: groups.length === 1 ? null : `Part ${i + 1}`, artwork: art(id), durationMs: g.durationMs, playable: true, resumePositionMs: 0 }));
   return { items, sections: [], nextCursor: null };
 }
 
 export async function resolve({ itemId, options = {} }) {
-  if (options.mode && options.mode !== "video") fail("unsupported", "Movies play as video");
+  // v1.0.2: UniFiles only offers Download on audio-mode playback (the official YouTube plugin
+  // returns canDownload:false for video). Audio mode returns the same MP4 (it carries the soundtrack).
+  if (options.mode && !["video", "audio"].includes(options.mode)) fail("unsupported", "Unknown playback mode");
   if (!itemId.startsWith("ia:")) fail("invalid_path", "Unknown item");
   const { id, key } = splitItem(itemId.slice(3));
   const g = pick(videoGroups(await metadata(id)), key);
